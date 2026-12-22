@@ -1748,50 +1748,42 @@ void MODEMfreeRTOS::mqtt_sendMessage(){
     // message is not immediately available.
 
     if( xQueueReceive( mqttTxQueue, &( pxMessage ), ( TickType_t ) 10 ) ){
-      xSemaphoreGive(mqttTxQueueMutex);
-
-      String topic = String(pxMessage.topic);
-      String data = String(pxMessage.data);
-      uint8_t qos = pxMessage.qos;
-      uint8_t retain = pxMessage.retain;
       uint8_t clientID = pxMessage.clientID;
 
       if(clientID >= MAX_MQTT_CONNECTIONS){
+        xSemaphoreGive(mqttTxQueueMutex);
         Serial.println("invalid mqtt clientID");
         return;
       }
 
+      if(!mqtt_isConnected(clientID)){
+        if(pxMessage.qos != 0)
+          xQueueSendToBack(mqttTxQueue, &pxMessage, ( TickType_t ) 0);
+        xSemaphoreGive(mqttTxQueueMutex);
+        return;
+      }
+      xSemaphoreGive(mqttTxQueueMutex);
+
+      String topic = String(pxMessage.topic);
+      String data = String(pxMessage.data);
+      uint8_t retain = pxMessage.retain;
+
       #ifdef ENABLE_LTE
-        if(!modem.MQTT_connected(clientID)){
-          if(qos != 0)
-            mqtt_pushMessage(clientID,topic,data,qos,retain);
-        }else{
-          #ifdef DEBUG_MQTT_MSG
-          Serial.println("[mqtt] >> "+topic + " : " + data);
-          #endif
-          modem.MQTT_publish(clientID,++mqtt[clientID].msg_id,qos,retain,topic,data);
-        }
+        #ifdef DEBUG_MQTT_MSG
+        Serial.println("[mqtt] >> "+topic + " : " + data);
+        #endif
+        modem.MQTT_publish(clientID,++mqtt[clientID].msg_id,pxMessage.qos,retain,topic,data);
       #else
         if(clientID == 0){
-          if(!mqtt1.isMqttConnected()){
-            if(qos != 0)
-              mqtt_pushMessage(clientID,topic,data,qos,retain);
-          }else{
-            #ifdef DEBUG_MQTT_MSG
-            Serial.println("[mqtt][1] >> "+topic + " : " + data);
-            #endif
-            mqtt1.publish(topic,data,retain);
-          }
+          #ifdef DEBUG_MQTT_MSG
+          Serial.println("[mqtt][1] >> "+topic + " : " + data);
+          #endif
+          mqtt1.publish(topic,data,retain);
         }if(clientID == 1){
-          if(!mqtt2.isMqttConnected()){
-            if(qos != 0)
-              mqtt_pushMessage(clientID,topic,data,qos,retain);
-          }else{
-            #ifdef DEBUG_MQTT_MSG
-            Serial.println("[mqtt][2] >> "+topic + " : " + data);
-            #endif
-            mqtt2.publish(topic,data,retain);
-          }
+          #ifdef DEBUG_MQTT_MSG
+          Serial.println("[mqtt][2] >> "+topic + " : " + data);
+          #endif
+          mqtt2.publish(topic,data,retain);
         }
       #endif
       return;
